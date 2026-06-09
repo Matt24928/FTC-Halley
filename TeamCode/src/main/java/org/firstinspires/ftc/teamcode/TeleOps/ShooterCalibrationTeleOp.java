@@ -42,8 +42,8 @@ public class ShooterCalibrationTeleOp extends OpMode {
 
     public static double gravityInchesPerSecondSquared = OuttakeConstants.GRAVITY_INCHES_PER_SECOND_SQUARED;
 
-    public static double feederRestPosition = 0.29;
-    public static double feederFirePosition = 0.74;
+    public static double feederRestPosition = 0.55;
+    public static double feederFirePosition = 1;
     public static double feederPulseSeconds = 0.20;
     public static double triggerThreshold = 0.2;
 
@@ -79,6 +79,7 @@ public class ShooterCalibrationTeleOp extends OpMode {
         shooterRight = hardwareMap.get(DcMotorEx.class, SHOOTER_RIGHT_NAME);
         hoodServo = hardwareMap.get(Servo.class, HOOD_SERVO_NAME);
         feederServo = tryGetServo(hardwareMap, FEEDER_SERVO_NAME);
+        feederServo.setDirection(Servo.Direction.REVERSE);
         intake = new Intake(hardwareMap);
         feederServoFound = feederServo != null;
 

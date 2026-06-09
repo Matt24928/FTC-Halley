@@ -29,8 +29,8 @@ public class Turret extends SubsystemBase {
     public static double analog2MinVoltage = 0.0030;
     public static double analog2MaxVoltage = 3.2630;
 
-    public static double encoderOffset1 = 27.69;
-    public static double encoderOffset2 = 275.94;
+    public static double encoderOffset1 = 59.1176;
+    public static double encoderOffset2 = 311.2915;
     public static double encoderScale1 = 1.03;
     public static double encoderScale2 = 1.03;
 
@@ -40,14 +40,14 @@ public class Turret extends SubsystemBase {
     public static boolean servo2Reversed = true;
     public static boolean pidOutputReversed = true;
 
-    public static double tolerance = 3.0;
+    public static double tolerance = 1.5;
     public static double integralLimit = 100.0;
     public static double analogDifferenceWarning = 20.0;
     public static boolean stopOnAnalogDifference = false;
 
-    public double p = 0.01;
+    public double p = 0.007;
     public double i = 0.0;
-    public double d = 0.0004;
+    public double d = 0.00009;
     public double maxPower = 0.9;
 
     private double fieldTarget = 0;

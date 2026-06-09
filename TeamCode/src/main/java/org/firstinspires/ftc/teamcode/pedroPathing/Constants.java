@@ -3,6 +3,7 @@ package org.firstinspires.ftc.teamcode.pedroPathing;
 import com.bylazar.configurables.annotations.Configurable;
 import com.pedropathing.control.PIDFCoefficients;
 import com.pedropathing.control.FilteredPIDFCoefficients;
+import com.pedropathing.control.PredictiveBrakingCoefficients;
 import com.pedropathing.follower.Follower;
 import com.pedropathing.follower.FollowerConstants;
 import com.pedropathing.ftc.FollowerBuilder;
@@ -18,15 +19,15 @@ import com.qualcomm.robotcore.hardware.HardwareMap;
 public class Constants {
     public static FollowerConstants followerConstants = new FollowerConstants()
             .mass(12)
-            .forwardZeroPowerAcceleration(-20.740704919821084)
-            .lateralZeroPowerAcceleration(-60.52608190669103)
+            .forwardZeroPowerAcceleration(-24.796443937333315)
+            .lateralZeroPowerAcceleration(-62.11273443196606)
             .useSecondaryTranslationalPIDF(false)
             .useSecondaryHeadingPIDF(false)
             .useSecondaryDrivePIDF(false)
             .translationalPIDFCoefficients(new PIDFCoefficients(0.2, 0, 0.01, 0.025))
             .translationalPIDFSwitch(4)
             .headingPIDFCoefficients(new PIDFCoefficients(0.68, 0, 0.06, 0.023))
-            .drivePIDFCoefficients(new FilteredPIDFCoefficients(0.1, 0, 0.00035, 0.6, 0.015))
+            .drivePIDFCoefficients(new FilteredPIDFCoefficients(0.016, 0, 0.0002, 0.6, 0.045))
             .drivePIDFSwitch(15)
             .centripetalScaling(0.0005);
 
@@ -51,13 +52,13 @@ public class Constants {
 
     public static PathConstraints pathConstraints = new PathConstraints(
             0.995,
-            0.1,
-            0.1,
-            0.009,
-            50,
-            0.8,
+            0.4,
+            0.4,
+            0.005,
+            100,
+            1.2,
             10,
-            1
+            0.8
     );
 
     //Add custom localizers or drivetrains here

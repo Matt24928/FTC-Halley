@@ -1,242 +1,199 @@
 package org.firstinspires.ftc.teamcode.TeleOps;
 
-import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.SubSystems.Turret;
 
-@Configurable
 @TeleOp(name = "Turret PID Tuning", group = "Tuning")
 public class TurretPidTuningTeleOp extends OpMode {
 
-    private enum TunedValue {
-        P,
-        I,
-        D,
-        MAX_POWER
-    }
-
-    public static double p = 0.006;
-    public static double i = 0.0;
-    public static double d = 0.00005;
-    public static double maxPower = 0.25;
-
-    public static double pStep = 0.0005;
-    public static double iStep = 0.00001;
-    public static double dStep = 0.00001;
-    public static double maxPowerStep = 0.01;
-
-    public static double targetNudgeDegrees = 5;
-    public static double manualPowerScale = 0.25;
-
     private Turret turret;
-    private TunedValue selectedValue = TunedValue.P;
 
-    private boolean pidArmed = false;
-    private double robotHeadingDegrees = 0;
+    private double targetAngle = 0.0;
+    private double robotHeading = 0.0;
 
+    private static final double TARGET_STEP_DEGREES = 15.0;
+    private static final double P_STEP = 0.001;
+    private static final double I_STEP = 0.00001;
+    private static final double D_STEP = 0.00001;
+    private static final double TOLERANCE_STEP = 0.1;
+    private static final double MANUAL_POWER = 0.35;
+
+    private boolean lastDpadLeft;
+    private boolean lastDpadRight;
+    private boolean lastDpadUp;
+    private boolean lastDpadDown;
     private boolean lastA;
     private boolean lastB;
     private boolean lastX;
     private boolean lastY;
-    private boolean lastBack;
-    private boolean lastDpadUp;
-    private boolean lastDpadRight;
-    private boolean lastDpadDown;
-    private boolean lastDpadLeft;
     private boolean lastLeftBumper;
     private boolean lastRightBumper;
+    private boolean lastLeftStickButton;
+    private boolean lastRightStickButton;
+    private boolean lastBack;
+    private boolean lastStart;
 
     @Override
     public void init() {
         turret = new Turret(hardwareMap);
-        applyTunedValues();
 
-        turret.setManualPower(0);
-        turret.updateTrackingOnly();
-        turret.setFieldTarget(turret.getFieldAngle(robotHeadingDegrees));
+        turret.p = 0.005;
+        turret.i = 0.0;
+        turret.d = 0.0;
+        turret.maxPower = 0.9;
+        Turret.tolerance = 0.5;
 
-        telemetry.addLine("Turret PID Tuning initialized.");
-        telemetry.addLine("A/Y: arm hold current | B/Back: disarm");
-        telemetry.addLine("Left stick X: manual turret");
-        telemetry.addLine("Dpad: targets | LB/RB: nudge target");
-        telemetry.addLine("X: select value | LT/RT: decrease/increase");
+        telemetry.addLine("Turret PID Tuning ready");
         telemetry.update();
     }
 
     @Override
     public void loop() {
-        applyTunedValues();
+        handleTargetControls();
+        handlePidControls();
 
-        boolean aPressed = gamepad1.a && !lastA;
-        boolean bPressed = gamepad1.b && !lastB;
-        boolean xPressed = gamepad1.x && !lastX;
-        boolean yPressed = gamepad1.y && !lastY;
-        boolean backPressed = gamepad1.back && !lastBack;
-        boolean dpadUpPressed = gamepad1.dpad_up && !lastDpadUp;
-        boolean dpadRightPressed = gamepad1.dpad_right && !lastDpadRight;
-        boolean dpadDownPressed = gamepad1.dpad_down && !lastDpadDown;
-        boolean dpadLeftPressed = gamepad1.dpad_left && !lastDpadLeft;
-        boolean leftBumperPressed = gamepad1.left_bumper && !lastLeftBumper;
-        boolean rightBumperPressed = gamepad1.right_bumper && !lastRightBumper;
-
-        if (xPressed) {
-            cycleSelectedValue();
-        }
-
-        updateSelectedValue();
-        updateFakeRobotHeading();
-
-        if (aPressed || yPressed) {
-            armPidAtCurrentAngle();
-        }
-
-        if (bPressed || backPressed) {
-            disarmPid();
-        }
-
-        if (pidArmed) {
-            if (dpadUpPressed) {
-                turret.setFieldTarget(0);
-            } else if (dpadRightPressed) {
-                turret.setFieldTarget(90);
-            } else if (dpadDownPressed) {
-                turret.setFieldTarget(180);
-            } else if (dpadLeftPressed) {
-                turret.setFieldTarget(270);
-            }
-
-            if (leftBumperPressed) {
-                turret.setFieldTarget(turret.getFieldTarget() - targetNudgeDegrees);
-            }
-
-            if (rightBumperPressed) {
-                turret.setFieldTarget(turret.getFieldTarget() + targetNudgeDegrees);
-            }
-        }
-
-        double manualPower = applyDeadband(gamepad1.left_stick_x, 0.05) * manualPowerScale;
-
-        if (Math.abs(manualPower) > 0.0) {
-            pidArmed = false;
-            turret.setManualPower(manualPower);
-            turret.updateTrackingOnly();
-        } else if (pidArmed) {
-            turret.update(robotHeadingDegrees);
+        double manual = gamepad1.left_stick_x;
+        if (Math.abs(manual) > 0.12) {
+            turret.setManualPower(manual * MANUAL_POWER);
         } else {
-            turret.setManualPower(0);
-            turret.updateTrackingOnly();
+            turret.setFieldTarget(targetAngle);
+            turret.update(robotHeading);
         }
 
-        sendTelemetry(manualPower);
-        saveButtonStates();
+        sendTelemetry();
+        saveButtons();
     }
 
-    private void applyTunedValues() {
-        turret.p = p;
-        turret.i = i;
-        turret.d = d;
-        turret.maxPower = maxPower;
-    }
-
-    private void armPidAtCurrentAngle() {
-        turret.updateTrackingOnly();
-        turret.stopManual();
-        turret.setFieldTarget(turret.getFieldAngle(robotHeadingDegrees));
-        pidArmed = true;
-    }
-
-    private void disarmPid() {
-        pidArmed = false;
-        turret.setManualPower(0);
-    }
-
-    private void cycleSelectedValue() {
-        TunedValue[] values = TunedValue.values();
-        int nextIndex = (selectedValue.ordinal() + 1) % values.length;
-        selectedValue = values[nextIndex];
-    }
-
-    private void updateSelectedValue() {
-        double change = applyDeadband(gamepad1.right_trigger - gamepad1.left_trigger, 0.05);
-        if (change == 0) {
-            return;
-        }
-
-        switch (selectedValue) {
-            case P:
-                p = Math.max(0, p + change * pStep);
-                break;
-            case I:
-                i = Math.max(0, i + change * iStep);
-                break;
-            case D:
-                d = Math.max(0, d + change * dStep);
-                break;
-            case MAX_POWER:
-                maxPower = clip(maxPower + change * maxPowerStep, 0.03, 1.0);
-                break;
+    @Override
+    public void stop() {
+        if (turret != null) {
+            turret.stopManual();
         }
     }
 
-    private void updateFakeRobotHeading() {
-        if (!gamepad1.right_stick_button) {
-            return;
+    private void handleTargetControls() {
+        if (pressed(gamepad1.dpad_left, lastDpadLeft)) {
+            targetAngle -= TARGET_STEP_DEGREES;
         }
 
-        double headingChange = applyDeadband(gamepad1.right_stick_x, 0.05);
-        robotHeadingDegrees = normalizeDegrees(robotHeadingDegrees + headingChange * 2.0);
+        if (pressed(gamepad1.dpad_right, lastDpadRight)) {
+            targetAngle += TARGET_STEP_DEGREES;
+        }
+
+        if (pressed(gamepad1.dpad_up, lastDpadUp)) {
+            targetAngle = 0.0;
+        }
+
+        if (pressed(gamepad1.dpad_down, lastDpadDown)) {
+            targetAngle = 90.0;
+        }
+
+        if (pressed(gamepad1.back, lastBack)) {
+            targetAngle = -90.0;
+        }
+
+        if (pressed(gamepad1.start, lastStart)) {
+            targetAngle = 180.0;
+        }
+
+        targetAngle = normalize(targetAngle);
     }
 
-    private void sendTelemetry(double manualPower) {
-        telemetry.addLine("==== TURRET PID TUNING ====");
-        telemetry.addData("Mode", pidArmed ? "PID armed" : "Manual/disarmed");
-        telemetry.addData("Selected", selectedValue);
-        telemetry.addData("P", "%.6f", p);
-        telemetry.addData("I", "%.6f", i);
-        telemetry.addData("D", "%.6f", d);
-        telemetry.addData("Max Power", "%.3f", maxPower);
-        telemetry.addData("Manual Power", "%.3f", manualPower);
+    private void handlePidControls() {
+        if (pressed(gamepad1.a, lastA)) {
+            turret.p = Math.max(0.0, turret.p - P_STEP);
+        }
+
+        if (pressed(gamepad1.b, lastB)) {
+            turret.p += P_STEP;
+        }
+
+        if (pressed(gamepad1.x, lastX)) {
+            turret.d = Math.max(0.0, turret.d - D_STEP);
+        }
+
+        if (pressed(gamepad1.y, lastY)) {
+            turret.d += D_STEP;
+        }
+
+        if (pressed(gamepad1.left_bumper, lastLeftBumper)) {
+            Turret.tolerance = Math.max(0.1, Turret.tolerance - TOLERANCE_STEP);
+        }
+
+        if (pressed(gamepad1.right_bumper, lastRightBumper)) {
+            Turret.tolerance += TOLERANCE_STEP;
+        }
+
+        if (pressed(gamepad1.left_stick_button, lastLeftStickButton)) {
+            turret.i = Math.max(0.0, turret.i - I_STEP);
+        }
+
+        if (pressed(gamepad1.right_stick_button, lastRightStickButton)) {
+            turret.i += I_STEP;
+        }
+
+        if (gamepad1.left_trigger > 0.5) {
+            turret.maxPower = Math.max(0.1, turret.maxPower - 0.005);
+        }
+
+        if (gamepad1.right_trigger > 0.5) {
+            turret.maxPower = Math.min(1.0, turret.maxPower + 0.005);
+        }
+    }
+
+    private void sendTelemetry() {
+        telemetry.addLine("==== CONTROLS ====");
+        telemetry.addLine("Dpad L/R: target -/+ 15 deg");
+        telemetry.addLine("Dpad Up: 0 deg, Dpad Down: 90 deg");
+        telemetry.addLine("Back: -90 deg, Start: 180 deg");
+        telemetry.addLine("A/B: P -/+, X/Y: D -/+");
+        telemetry.addLine("LB/RB: tolerance -/+");
+        telemetry.addLine("Stick buttons: I -/+");
+        telemetry.addLine("Triggers: max power -/+");
+        telemetry.addLine("Left stick X: manual jog");
+
+        telemetry.addLine("==== TUNING ====");
+        telemetry.addData("Target Field Angle", "%.2f", targetAngle);
+        telemetry.addData("Robot Heading Used", "%.2f", robotHeading);
+        telemetry.addData("P", "%.5f", turret.p);
+        telemetry.addData("I", "%.6f", turret.i);
+        telemetry.addData("D", "%.6f", turret.d);
+        telemetry.addData("Tolerance", "%.2f", Turret.tolerance);
+        telemetry.addData("Max Power", "%.2f", turret.maxPower);
         telemetry.addData("At Target", turret.atTarget());
-        telemetry.addData("Fake Robot Heading", "%.1f deg", robotHeadingDegrees);
-        telemetry.addLine("A/Y: arm hold current | B/Back: disarm | X: select");
-        telemetry.addLine("LT/RT: tune selected | Dpad: target | LB/RB: nudge");
-        telemetry.addLine("Hold RS + RS X: fake heading");
-        turret.telemetry(telemetry, robotHeadingDegrees);
+
+        turret.telemetry(telemetry, robotHeading);
         telemetry.update();
     }
 
-    private double applyDeadband(double value, double deadband) {
-        if (Math.abs(value) < deadband) {
-            return 0;
-        }
-        return value;
+    private boolean pressed(boolean current, boolean previous) {
+        return current && !previous;
     }
 
-    private double clip(double value, double min, double max) {
-        return Math.max(min, Math.min(max, value));
-    }
-
-    private double normalizeDegrees(double angle) {
-        angle %= 360.0;
-        if (angle < 0) {
-            angle += 360.0;
-        }
-        return angle;
-    }
-
-    private void saveButtonStates() {
+    private void saveButtons() {
+        lastDpadLeft = gamepad1.dpad_left;
+        lastDpadRight = gamepad1.dpad_right;
+        lastDpadUp = gamepad1.dpad_up;
+        lastDpadDown = gamepad1.dpad_down;
         lastA = gamepad1.a;
         lastB = gamepad1.b;
         lastX = gamepad1.x;
         lastY = gamepad1.y;
-        lastBack = gamepad1.back;
-        lastDpadUp = gamepad1.dpad_up;
-        lastDpadRight = gamepad1.dpad_right;
-        lastDpadDown = gamepad1.dpad_down;
-        lastDpadLeft = gamepad1.dpad_left;
         lastLeftBumper = gamepad1.left_bumper;
         lastRightBumper = gamepad1.right_bumper;
+        lastLeftStickButton = gamepad1.left_stick_button;
+        lastRightStickButton = gamepad1.right_stick_button;
+        lastBack = gamepad1.back;
+        lastStart = gamepad1.start;
+    }
+
+    private double normalize(double angle) {
+        angle %= 360.0;
+        if (angle < 0.0) {
+            angle += 360.0;
+        }
+        return angle;
     }
 }

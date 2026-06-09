@@ -40,8 +40,8 @@ public class AxonTest extends CommandOpMode {
         analog1 = hardwareMap.get(AnalogInput.class, "analog1");
         analog2 = hardwareMap.get(AnalogInput.class, "analog2");
 
-        double encoderOffset1 = 207.7941; //36.84;
-        double encoderOffset2 = 100.1845;//151.57;
+        double encoderOffset1 = 28.8971; //36.84;
+        double encoderOffset2 = 275.203;//151.57;
 
         double analog1MinVoltage = 0.004;
         double analog1MaxVoltage = 3.2680;
@@ -132,7 +132,7 @@ public class AxonTest extends CommandOpMode {
             }
 
             if (gamepad1.dpad_up) {
-                target = 90 * gearRatio;
+                target = 170 * gearRatio;
                 pidMode = true;
                 axon1.setRtpEnabled(true);
                 axon2.setRtpEnabled(true);

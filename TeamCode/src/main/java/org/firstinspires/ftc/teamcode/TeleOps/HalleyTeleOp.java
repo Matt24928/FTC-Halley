@@ -50,7 +50,9 @@ public class HalleyTeleOp extends CommandOpMode {
         follower = Constants.createFollower(hardwareMap);
         follower.setStartingPose(startingPose == null ? new Pose() : startingPose);
         follower.update();
-        follower.startTeleopDrive(true);
+        follower.startTeleopDrive(false);
+
+
 
     }
 
@@ -63,6 +65,13 @@ public class HalleyTeleOp extends CommandOpMode {
         runShootFromAnywhereControls();
         runIntakeAndOuttake();
 
+//        if(gamepad1.aWasPressed()){
+//            outtake.MoveAlittleA1();
+//        }
+//
+//        if(gamepad1.bWasPressed()){
+//            outtake.MoveAlittleA2();
+//        }
 
         Pose robotPose = follower.getPose();
         double robotHeadingDegrees = Math.toDegrees(robotPose.getHeading());
@@ -178,6 +187,7 @@ public class HalleyTeleOp extends CommandOpMode {
                 : 0;
 
 
+        telemetry.addData("ANGLER", outtake.Angler_Pose());
         telemetry.addData("Clapita: ", outtake.Clapita_Pose());
         telemetry.addLine("==== HALLEY TELEOP ====");
         telemetry.addData("Alliance", getAllianceName());
