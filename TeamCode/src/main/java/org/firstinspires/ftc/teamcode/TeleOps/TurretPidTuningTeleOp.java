@@ -1,10 +1,11 @@
 package org.firstinspires.ftc.teamcode.TeleOps;
 
+import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
 import org.firstinspires.ftc.teamcode.SubSystems.Turret;
-
+@Configurable
 @TeleOp(name = "Turret PID Tuning", group = "Tuning")
 public class TurretPidTuningTeleOp extends OpMode {
 
@@ -12,6 +13,7 @@ public class TurretPidTuningTeleOp extends OpMode {
 
     private double targetAngle = 0.0;
     private double robotHeading = 0.0;
+    private boolean pidEnabled = false;
 
     private static final double TARGET_STEP_DEGREES = 15.0;
     private static final double P_STEP = 0.001;
@@ -37,6 +39,7 @@ public class TurretPidTuningTeleOp extends OpMode {
 
     @Override
     public void init() {
+        Turret.clearHandoff();
         turret = new Turret(hardwareMap);
 
         turret.p = 0.005;
@@ -44,6 +47,8 @@ public class TurretPidTuningTeleOp extends OpMode {
         turret.d = 0.0;
         turret.maxPower = 0.9;
         Turret.tolerance = 0.5;
+        targetAngle = turret.getFieldAngle(robotHeading);
+        pidEnabled = false;
 
         telemetry.addLine("Turret PID Tuning ready");
         telemetry.update();
@@ -56,10 +61,16 @@ public class TurretPidTuningTeleOp extends OpMode {
 
         double manual = gamepad1.left_stick_x;
         if (Math.abs(manual) > 0.12) {
+            pidEnabled = false;
             turret.setManualPower(manual * MANUAL_POWER);
-        } else {
+            targetAngle = turret.getFieldAngle(robotHeading);
+        } else if (pidEnabled) {
             turret.setFieldTarget(targetAngle);
             turret.update(robotHeading);
+        } else {
+            turret.updateTrackingOnly();
+            turret.stopManual();
+            targetAngle = turret.getFieldAngle(robotHeading);
         }
 
         sendTelemetry();
@@ -76,26 +87,27 @@ public class TurretPidTuningTeleOp extends OpMode {
     private void handleTargetControls() {
         if (pressed(gamepad1.dpad_left, lastDpadLeft)) {
             targetAngle -= TARGET_STEP_DEGREES;
+            pidEnabled = true;
         }
 
         if (pressed(gamepad1.dpad_right, lastDpadRight)) {
             targetAngle += TARGET_STEP_DEGREES;
+            pidEnabled = true;
         }
 
         if (pressed(gamepad1.dpad_up, lastDpadUp)) {
             targetAngle = 0.0;
+            pidEnabled = true;
         }
 
         if (pressed(gamepad1.dpad_down, lastDpadDown)) {
             targetAngle = 90.0;
-        }
-
-        if (pressed(gamepad1.back, lastBack)) {
-            targetAngle = -90.0;
+            pidEnabled = true;
         }
 
         if (pressed(gamepad1.start, lastStart)) {
-            targetAngle = 180.0;
+            targetAngle = turret.getFieldAngle(robotHeading);
+            pidEnabled = false;
         }
 
         targetAngle = normalize(targetAngle);
@@ -119,11 +131,15 @@ public class TurretPidTuningTeleOp extends OpMode {
         }
 
         if (pressed(gamepad1.left_bumper, lastLeftBumper)) {
-            Turret.tolerance = Math.max(0.1, Turret.tolerance - TOLERANCE_STEP);
+            Turret.clearHandoff();
+            targetAngle = turret.getFieldAngle(robotHeading);
+            pidEnabled = false;
         }
 
         if (pressed(gamepad1.right_bumper, lastRightBumper)) {
-            Turret.tolerance += TOLERANCE_STEP;
+            turret.resyncThroughBoreFromAnalog();
+            targetAngle = turret.getFieldAngle(robotHeading);
+            pidEnabled = false;
         }
 
         if (pressed(gamepad1.left_stick_button, lastLeftStickButton)) {
@@ -147,14 +163,16 @@ public class TurretPidTuningTeleOp extends OpMode {
         telemetry.addLine("==== CONTROLS ====");
         telemetry.addLine("Dpad L/R: target -/+ 15 deg");
         telemetry.addLine("Dpad Up: 0 deg, Dpad Down: 90 deg");
-        telemetry.addLine("Back: -90 deg, Start: 180 deg");
+        telemetry.addLine("LB: clear handoff, RB: resync REV from analog");
         telemetry.addLine("A/B: P -/+, X/Y: D -/+");
-        telemetry.addLine("LB/RB: tolerance -/+");
+        telemetry.addLine("Start: disable PID");
         telemetry.addLine("Stick buttons: I -/+");
         telemetry.addLine("Triggers: max power -/+");
         telemetry.addLine("Left stick X: manual jog");
+        telemetry.addLine("PID starts disabled; press Dpad to command a target");
 
         telemetry.addLine("==== TUNING ====");
+        telemetry.addData("PID Enabled", pidEnabled);
         telemetry.addData("Target Field Angle", "%.2f", targetAngle);
         telemetry.addData("Robot Heading Used", "%.2f", robotHeading);
         telemetry.addData("P", "%.5f", turret.p);

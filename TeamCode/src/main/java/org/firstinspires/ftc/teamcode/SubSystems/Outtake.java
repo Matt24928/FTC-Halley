@@ -133,6 +133,14 @@ public class Outtake extends SubsystemBase {
         return targetVelocity;
     }
 
+    public double getLastTurretTargetFieldDegrees() {
+        return lastTurretTargetFieldDegrees;
+    }
+
+    public boolean wasLastShotValid() {
+        return lastShotValid;
+    }
+
     public Vector getGoalVector(Pose robotPose) {
         return getGoalVector(robotPose, OuttakeConstants.GOAL_POSE_BLUE);
     }

@@ -16,6 +16,11 @@ public class HalleyTeleOpRed extends HalleyTeleOp {
     }
 
     @Override
+    protected Pose getTargetGoalPose(Pose robotPose) {
+        return OuttakeConstants.GOAL_POS_RED;
+    }
+
+    @Override
     protected String getAllianceName() {
         return "RED";
     }

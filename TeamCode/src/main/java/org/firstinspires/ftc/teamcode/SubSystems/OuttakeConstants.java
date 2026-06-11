@@ -7,7 +7,9 @@ import com.pedropathing.math.MathFunctions;
 @Configurable
 public class OuttakeConstants {
     public static Pose GOAL_POS_RED = new Pose(140, 134);
-    public static Pose GOAL_POSE_BLUE = new Pose(2,143);
+    public static Pose GOAL_POSE_BLUE = new Pose(15,132);
+    public static Pose FAR_GOAL_POSE_BLUE = new Pose(12,144);
+    public static double FAR_BLUE_GOAL_Y_THRESHOLD = 40;
     public static double aa = 3.45;
     public static double bb = 105;
     public static double LAUNCH_SPEED_GAIN = 1.0;

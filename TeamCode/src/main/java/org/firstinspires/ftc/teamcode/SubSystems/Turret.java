@@ -4,6 +4,9 @@ import com.arcrobotics.ftclib.command.SubsystemBase;
 import com.bylazar.configurables.annotations.Configurable;
 import com.qualcomm.robotcore.hardware.AnalogInput;
 import com.qualcomm.robotcore.hardware.CRServo;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DcMotorSimple;
 import com.qualcomm.robotcore.hardware.HardwareMap;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
@@ -16,21 +19,41 @@ public class Turret extends SubsystemBase {
     private final CRServo servo2;
     private final AnalogInput analog1;
     private final AnalogInput analog2;
+    private final HardwareMap hardwareMap;
+    private DcMotorEx throughBoreEncoder;
     private final ElapsedTime timer = new ElapsedTime();
 
     public static int primaryAnalog = 2;
+    public static boolean useThroughBoreEncoder = true;
+    public static String throughBoreEncoderName = "intakeF";
+    public static boolean resetThroughBoreEncoderOnInit = false;
+    public static double throughBoreTicksPerRevolution = 8192.0;
+    public static double throughBoreEncoderRevolutionsPerTurretRevolution = 1.0;
+    public static double throughBoreEncoderGearTeeth = 87;
+    public static double throughBoreTurretGearTeeth = 200;
+    public static boolean throughBoreEncoderReversed = true;
+    public static boolean compensateThroughBoreMotorDirection = true;
+    public static int THROUGH_BORE_START_FROM_ANALOG = 0;
+    public static int THROUGH_BORE_START_FROM_MANUAL_ANGLE = 1;
+    public static int THROUGH_BORE_START_FROM_ZERO = 2;
+    public static int throughBoreStartReferenceMode = THROUGH_BORE_START_FROM_ANALOG;
+    public static double throughBoreManualStartTurretAngle = 0.0;
+
+    public static boolean useAutoToTeleOpHandoff = true;
+    public static double handoffMaxAgeSeconds = 30.0;
+    public static double handoffMaxAnalogDisagreementDegrees = 25.0;
 
     public static double gearRatio = 2.6666;
-    public static double minRelativeAngle = -180;
-    public static double maxRelativeAngle = 170;
+    public static double minRelativeAngle = -145;
+    public static double maxRelativeAngle = 145;
 
     public static double analog1MinVoltage = 0.0030;
     public static double analog1MaxVoltage = 3.2780;
     public static double analog2MinVoltage = 0.0030;
     public static double analog2MaxVoltage = 3.2630;
 
-    public static double encoderOffset1 = 59.1176;
-    public static double encoderOffset2 = 311.2915;
+    public static double encoderOffset1 = 62.1;
+    public static double encoderOffset2 = 314.94;
     public static double encoderScale1 = 1.03;
     public static double encoderScale2 = 1.03;
 
@@ -44,15 +67,30 @@ public class Turret extends SubsystemBase {
     public static double integralLimit = 100.0;
     public static double analogDifferenceWarning = 20.0;
     public static boolean stopOnAnalogDifference = false;
+    public static boolean stopOnRelativeTargetOutOfRange = false;
+    public static double relativeTargetOutOfRangeTolerance = 2.0;
+    public static double outOfRangeHoldTolerance = 4.0;
+    public static double outOfRangeMaxPower = 0.25;
 
-    public double p = 0.007;
+    public double p = 0.0043;
     public double i = 0.0;
-    public double d = 0.00009;
+    public double d = 0.000095;
     public double maxPower = 0.9;
 
     private double fieldTarget = 0;
+    private boolean useFixedRelativeTarget = false;
+    private double fixedRelativeTarget = 0;
+    private double requestedRelativeTarget = 0;
     private double relativeTarget = 0;
     private double targetServoRotation = 0;
+    private boolean relativeTargetOutOfRange = false;
+    private boolean fieldTargetMovementLimited = false;
+    private double movementLimitBaseFieldTarget = 0;
+    private double movementLimitRequestedFieldTarget = 0;
+    private double movementLimitBaseRelativeTarget = 0;
+    private double movementLimitRequestedRelativeTarget = 0;
+    private double movementLimitFinalRelativeTarget = 0;
+    private double movementLimitMaxDegrees = 0;
 
     private double currentAngle1 = 0;
     private double previousAngle1 = 0;
@@ -62,15 +100,30 @@ public class Turret extends SubsystemBase {
     private double previousAngle2 = 0;
     private double totalRotation2 = 0;
 
+    private boolean throughBoreAvailable = false;
+    private int throughBoreStartTicks = 0;
+    private int throughBoreCurrentTicks = 0;
+    private double throughBoreStartTurretAngle = 0;
+    private double throughBoreTurretAngle = 0;
+    private boolean usedHandoffAtInit = false;
+    private double analogStartupTurretAngle = 0;
+
+    private static boolean handoffValid = false;
+    private static double handoffRelativeAngle = 0;
+    private static double handoffFieldAngle = 0;
+    private static long handoffTimeMillis = 0;
+
     private double power = 0;
     private double integralSum = 0;
     private double lastError = 0;
 
     public Turret(HardwareMap hw) {
+        hardwareMap = hw;
         servo1 = hw.get(CRServo.class, "servo1");
         servo2 = hw.get(CRServo.class, "servo2");
         analog1 = hw.get(AnalogInput.class, "analog1");
         analog2 = hw.get(AnalogInput.class, "analog2");
+        throughBoreEncoder = getOptionalThroughBoreEncoder(hw);
 
         currentAngle1 = readAnalog1Angle();
         previousAngle1 = currentAngle1;
@@ -80,6 +133,7 @@ public class Turret extends SubsystemBase {
         previousAngle2 = currentAngle2;
         totalRotation2 = wrap(currentAngle2) * encoderScale2;
 
+        initializeThroughBoreTracking(true);
         targetServoRotation = getPrimaryServoRotation();
 
         setDrivePower(0);
@@ -87,19 +141,114 @@ public class Turret extends SubsystemBase {
     }
 
     public double getRelativeAngle() {
-        return getPrimaryServoRotation() / gearRatio;
+        return getTrackedTurretAngle();
     }
-
     public double getFieldAngle(double robotHeading) {
         return normalize(robotHeading + getRelativeAngle());
     }
 
+    public static void clearHandoff() {
+        handoffValid = false;
+        handoffRelativeAngle = 0;
+        handoffFieldAngle = 0;
+        handoffTimeMillis = 0;
+    }
+
+    public void saveHandoff(double robotHeading) {
+        handoffRelativeAngle = getRelativeAngle();
+        handoffFieldAngle = getFieldAngle(robotHeading);
+        handoffTimeMillis = System.currentTimeMillis();
+        handoffValid = true;
+    }
+
+    public void resyncThroughBoreFromAnalog() {
+        throughBoreEncoder = getOptionalThroughBoreEncoder(hardwareMap);
+        initializeThroughBoreTracking(false, true);
+        resetPID();
+    }
+
     public void setFieldTarget(double angle) {
         fieldTarget = normalize(angle);
+        useFixedRelativeTarget = false;
+        fieldTargetMovementLimited = false;
+    }
+
+    public void setRelativeTarget(double angle) {
+        fixedRelativeTarget = wrap(angle);
+        useFixedRelativeTarget = true;
+        fieldTargetMovementLimited = false;
     }
 
     public double getFieldTarget() {
         return fieldTarget;
+    }
+
+    public double getFixedRelativeTarget() {
+        return fixedRelativeTarget;
+    }
+
+    public boolean isUsingFixedRelativeTarget() {
+        return useFixedRelativeTarget;
+    }
+
+    public void setFieldTargetWithMovementLimit(
+            double requestedFieldTarget,
+            double baseFieldTarget,
+            double robotHeading,
+            double maxMovementDegrees
+    ) {
+        if (Double.isNaN(maxMovementDegrees) || Double.isInfinite(maxMovementDegrees)) {
+            setFieldTarget(requestedFieldTarget);
+            return;
+        }
+
+        double safeMaxMovement = Math.max(0.0, maxMovementDegrees);
+        double baseRelativeTarget = wrap(normalize(baseFieldTarget) - robotHeading);
+        double requestedRelativeTarget = nearestEquivalent(
+                wrap(normalize(requestedFieldTarget) - robotHeading),
+                baseRelativeTarget
+        );
+        double finalRelativeTarget = clip(
+                requestedRelativeTarget,
+                baseRelativeTarget - safeMaxMovement,
+                baseRelativeTarget + safeMaxMovement
+        );
+
+        fieldTarget = normalize(robotHeading + finalRelativeTarget);
+        fieldTargetMovementLimited = Math.abs(wrap(finalRelativeTarget - requestedRelativeTarget)) > 0.01;
+        movementLimitBaseFieldTarget = normalize(baseFieldTarget);
+        movementLimitRequestedFieldTarget = normalize(requestedFieldTarget);
+        movementLimitBaseRelativeTarget = baseRelativeTarget;
+        movementLimitRequestedRelativeTarget = requestedRelativeTarget;
+        movementLimitFinalRelativeTarget = finalRelativeTarget;
+        movementLimitMaxDegrees = safeMaxMovement;
+    }
+
+    public void updateWithFieldTargetMovementLimit(
+            double requestedFieldTarget,
+            double baseFieldTarget,
+            double robotHeading,
+            double maxMovementDegrees
+    ) {
+        setFieldTargetWithMovementLimit(
+                requestedFieldTarget,
+                baseFieldTarget,
+                robotHeading,
+                maxMovementDegrees
+        );
+        update(robotHeading);
+    }
+
+    public boolean isRelativeTargetOutOfRange() {
+        return relativeTargetOutOfRange;
+    }
+
+    public double getRequestedRelativeTarget() {
+        return requestedRelativeTarget;
+    }
+
+    public double getRelativeTarget() {
+        return relativeTarget;
     }
 
     public void update(double robotHeading) {
@@ -111,11 +260,30 @@ public class Turret extends SubsystemBase {
             return;
         }
 
-        relativeTarget = nearestBoundedEquivalent(
-                wrap(fieldTarget - robotHeading),
-                getRelativeAngle()
-        );
+        if (useFixedRelativeTarget) {
+            requestedRelativeTarget = nearestEquivalent(
+                    fixedRelativeTarget,
+                    getRelativeAngle()
+            );
+            fieldTarget = normalize(robotHeading + fixedRelativeTarget);
+        } else {
+            requestedRelativeTarget = nearestEquivalent(
+                    wrap(fieldTarget - robotHeading),
+                    getRelativeAngle()
+            );
+        }
+        relativeTargetOutOfRange =
+                requestedRelativeTarget < minRelativeAngle - relativeTargetOutOfRangeTolerance
+                        || requestedRelativeTarget > maxRelativeAngle + relativeTargetOutOfRangeTolerance;
+
+        relativeTarget = clip(requestedRelativeTarget, minRelativeAngle, maxRelativeAngle);
         targetServoRotation = relativeTarget * gearRatio;
+
+        if (relativeTargetOutOfRange && stopOnRelativeTargetOutOfRange) {
+            setDrivePower(0);
+            resetPID();
+            return;
+        }
 
         double dt = timer.seconds();
         timer.reset();
@@ -124,8 +292,13 @@ public class Turret extends SubsystemBase {
             return;
         }
 
+        double allowedError = tolerance * gearRatio;
+        if (relativeTargetOutOfRange) {
+            allowedError = Math.max(allowedError, outOfRangeHoldTolerance * gearRatio);
+        }
+
         double error = targetServoRotation - getPrimaryServoRotation();
-        if (Math.abs(error) < tolerance * gearRatio) {
+        if (Math.abs(error) < allowedError) {
             setDrivePower(0);
             integralSum *= 0.9;
             lastError = error;
@@ -143,6 +316,10 @@ public class Turret extends SubsystemBase {
             output = -output;
         }
 
+        if (relativeTargetOutOfRange) {
+            output = clip(output, -outOfRangeMaxPower, outOfRangeMaxPower);
+        }
+
         setDrivePower(output);
     }
 
@@ -151,6 +328,7 @@ public class Turret extends SubsystemBase {
     }
 
     public void setManualPower(double manualPower) {
+        updateTracking();
         resetPID();
         setDrivePower(manualPower);
     }
@@ -173,6 +351,11 @@ public class Turret extends SubsystemBase {
     }
 
     private void updateTracking() {
+        updateAnalogTracking();
+        updateThroughBoreTracking();
+    }
+
+    private void updateAnalogTracking() {
         currentAngle1 = readAnalog1Angle();
         double delta1 = wrap(currentAngle1 - previousAngle1);
         totalRotation1 += delta1 * encoderScale1;
@@ -185,7 +368,147 @@ public class Turret extends SubsystemBase {
     }
 
     private double getPrimaryServoRotation() {
+        return getTrackedTurretAngle() * gearRatio;
+    }
+
+    private double getTrackedTurretAngle() {
+        if (useThroughBoreEncoder && throughBoreAvailable) {
+            return throughBoreTurretAngle;
+        }
+
+        return getAnalogTurretAngle();
+    }
+
+    private double getAnalogTurretAngle() {
+        return getAnalogPrimaryServoRotation() / gearRatio;
+    }
+
+    private double getAnalogPrimaryServoRotation() {
         return primaryAnalog == 2 ? totalRotation2 : totalRotation1;
+    }
+
+    private DcMotorEx getOptionalThroughBoreEncoder(HardwareMap hw) {
+        try {
+            return hw.get(DcMotorEx.class, throughBoreEncoderName);
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void initializeThroughBoreTracking(boolean allowHandoff) {
+        initializeThroughBoreTracking(allowHandoff, false);
+    }
+
+    private void initializeThroughBoreTracking(boolean allowHandoff, boolean forceAnalogStart) {
+        throughBoreEncoder = getOptionalThroughBoreEncoder(hardwareMap);
+        throughBoreAvailable = throughBoreEncoder != null;
+        updateAnalogTracking();
+        analogStartupTurretAngle = getAnalogTurretAngle();
+        throughBoreStartTurretAngle = forceAnalogStart
+                ? analogStartupTurretAngle
+                : getStartupTurretAngleReference(analogStartupTurretAngle, allowHandoff);
+        throughBoreTurretAngle = throughBoreStartTurretAngle;
+
+        if (throughBoreEncoder == null) {
+            return;
+        }
+
+        if (resetThroughBoreEncoderOnInit) {
+            throughBoreEncoder.setMode(DcMotor.RunMode.STOP_AND_RESET_ENCODER);
+        }
+
+        throughBoreStartTicks = throughBoreEncoder.getCurrentPosition();
+        throughBoreCurrentTicks = throughBoreStartTicks;
+    }
+
+    private double getStartupTurretAngleReference(double analogTurretAngle, boolean allowHandoff) {
+        usedHandoffAtInit = false;
+        double configuredStartAngle = getConfiguredThroughBoreStartAngle(analogTurretAngle);
+
+        if (!allowHandoff || !useAutoToTeleOpHandoff || !handoffValid) {
+            return configuredStartAngle;
+        }
+
+        double ageSeconds = (System.currentTimeMillis() - handoffTimeMillis) / 1000.0;
+        if (ageSeconds > handoffMaxAgeSeconds) {
+            return configuredStartAngle;
+        }
+
+        double disagreement = Math.abs(wrap(handoffRelativeAngle - configuredStartAngle));
+        if (disagreement > handoffMaxAnalogDisagreementDegrees) {
+            return configuredStartAngle;
+        }
+
+        usedHandoffAtInit = true;
+        return handoffRelativeAngle;
+    }
+
+    private double getConfiguredThroughBoreStartAngle(double analogTurretAngle) {
+        if (throughBoreStartReferenceMode == THROUGH_BORE_START_FROM_MANUAL_ANGLE) {
+            return throughBoreManualStartTurretAngle;
+        }
+
+        if (throughBoreStartReferenceMode == THROUGH_BORE_START_FROM_ZERO) {
+            return 0.0;
+        }
+
+        return analogTurretAngle;
+    }
+
+    private void updateThroughBoreTracking() {
+        if (!throughBoreAvailable || throughBoreEncoder == null) {
+            return;
+        }
+
+        throughBoreCurrentTicks = throughBoreEncoder.getCurrentPosition();
+        int deltaTicks = getSignedThroughBoreDeltaTicks();
+
+        double encoderRevolutions = deltaTicks / throughBoreTicksPerRevolution;
+        double turretRevolutions =
+                encoderRevolutions / getThroughBoreEncoderRevolutionsPerTurretRevolution();
+        throughBoreTurretAngle = throughBoreStartTurretAngle + turretRevolutions * 360.0;
+    }
+
+    private double getThroughBoreDeltaTurretAngle() {
+        if (!throughBoreAvailable || throughBoreEncoder == null) {
+            return 0;
+        }
+
+        int deltaTicks = getSignedThroughBoreDeltaTicks();
+
+        double encoderRevolutions = deltaTicks / throughBoreTicksPerRevolution;
+        double turretRevolutions =
+                encoderRevolutions / getThroughBoreEncoderRevolutionsPerTurretRevolution();
+        return turretRevolutions * 360.0;
+    }
+
+    private int getSignedThroughBoreDeltaTicks() {
+        if (!throughBoreAvailable || throughBoreEncoder == null) {
+            return 0;
+        }
+
+        int deltaTicks = throughBoreCurrentTicks - throughBoreStartTicks;
+        if (compensateThroughBoreMotorDirection
+                && throughBoreEncoder.getDirection() == DcMotorSimple.Direction.REVERSE) {
+            deltaTicks = -deltaTicks;
+        }
+
+        if (throughBoreEncoderReversed) {
+            deltaTicks = -deltaTicks;
+        }
+
+        return deltaTicks;
+    }
+
+    private double getThroughBoreEncoderRevolutionsPerTurretRevolution() {
+        double safeEncoderGearTeeth = Math.max(1e-6, throughBoreEncoderGearTeeth);
+        double safeTurretGearTeeth = Math.max(1e-6, throughBoreTurretGearTeeth);
+        double gearEncoderRevsPerTurretRev = safeTurretGearTeeth / safeEncoderGearTeeth;
+
+        return Math.max(
+                1e-6,
+                gearEncoderRevsPerTurretRev * throughBoreEncoderRevolutionsPerTurretRevolution
+        );
     }
 
     private double readAnalog1Angle() {
@@ -302,6 +625,22 @@ public class Turret extends SubsystemBase {
         return best;
     }
 
+    private double nearestEquivalent(double target, double reference) {
+        double best = target;
+        double bestDistance = Math.abs(best - reference);
+
+        for (int turns = -1; turns <= 1; turns++) {
+            double candidate = target + 360 * turns;
+            double distance = Math.abs(candidate - reference);
+            if (distance < bestDistance) {
+                best = candidate;
+                bestDistance = distance;
+            }
+        }
+
+        return best;
+    }
+
     public void telemetry(Telemetry tel, double robotHeading) {
         tel.addLine("==== TURRET ====");
         tel.addData("Primary Analog", primaryAnalog);
@@ -309,10 +648,45 @@ public class Turret extends SubsystemBase {
         tel.addData("Turret Relative", getRelativeAngle());
         tel.addData("Turret Field", getFieldAngle(robotHeading));
         tel.addData("Field Target", fieldTarget);
+        tel.addData("Field Target Movement Limited", fieldTargetMovementLimited);
+        tel.addData("Movement Limit Max", "%.2f deg", movementLimitMaxDegrees);
+        tel.addData("Movement Limit Base Field", "%.2f deg", movementLimitBaseFieldTarget);
+        tel.addData("Movement Limit Requested Field", "%.2f deg", movementLimitRequestedFieldTarget);
+        tel.addData("Movement Limit Base Relative", "%.2f deg", movementLimitBaseRelativeTarget);
+        tel.addData("Movement Limit Requested Relative", "%.2f deg", movementLimitRequestedRelativeTarget);
+        tel.addData("Movement Limit Final Relative", "%.2f deg", movementLimitFinalRelativeTarget);
+        tel.addData("Requested Relative Target", requestedRelativeTarget);
         tel.addData("Relative Target", relativeTarget);
+        tel.addData("Relative Target Out Of Range", relativeTargetOutOfRange);
         tel.addData("Relative Limits", "%.1f to %.1f deg", minRelativeAngle, maxRelativeAngle);
         tel.addData("Field Error", wrap(fieldTarget - getFieldAngle(robotHeading)));
         tel.addData("Servo Error", targetServoRotation - getPrimaryServoRotation());
+        tel.addData("Tracking Source", useThroughBoreEncoder && throughBoreAvailable ? "REV Through Bore" : "Analog");
+        tel.addData("Use Through Bore Enabled", useThroughBoreEncoder);
+        tel.addData("Through Bore Name", throughBoreEncoderName);
+        tel.addData("Through Bore Available", throughBoreAvailable);
+        tel.addData("Through Bore Ticks", throughBoreCurrentTicks);
+        tel.addData("Through Bore Start Ticks", throughBoreStartTicks);
+        tel.addData("Analog Turret Angle", "%.2f deg", getAnalogTurretAngle());
+        tel.addData("REV Delta Turret", "%.2f deg", getThroughBoreDeltaTurretAngle());
+        tel.addData("Fused Turret Angle", "%.2f deg", getTrackedTurretAngle());
+        tel.addData("Fused Formula", "%.2f + %.2f", throughBoreStartTurretAngle, getThroughBoreDeltaTurretAngle());
+        tel.addData("Fused Minus Analog", "%.2f deg", wrap(getTrackedTurretAngle() - getAnalogTurretAngle()));
+        tel.addData("Through Bore Start Mode", throughBoreStartReferenceMode);
+        tel.addData("Through Bore Manual Start", "%.2f deg", throughBoreManualStartTurretAngle);
+        tel.addData("Through Bore Start Turret", "%.2f deg", throughBoreStartTurretAngle);
+        tel.addData("Through Bore Turret", "%.2f deg", throughBoreTurretAngle);
+        tel.addData("Analog Startup Turret", "%.2f deg", analogStartupTurretAngle);
+        tel.addData("Used Auto Handoff", usedHandoffAtInit);
+        tel.addData("Handoff Valid", handoffValid);
+        tel.addData("Handoff Relative", "%.2f deg", handoffRelativeAngle);
+        tel.addData("Handoff Field", "%.2f deg", handoffFieldAngle);
+        tel.addData("Handoff Age", "%.2f s", (System.currentTimeMillis() - handoffTimeMillis) / 1000.0);
+        tel.addData("Through Bore Gear Teeth", "%.1f encoder / %.1f turret", throughBoreEncoderGearTeeth, throughBoreTurretGearTeeth);
+        tel.addData("Through Bore Revs/Turret Rev", "%.4f", getThroughBoreEncoderRevolutionsPerTurretRevolution());
+        tel.addData("Through Bore Motor Direction", throughBoreEncoder == null ? "missing" : throughBoreEncoder.getDirection());
+        tel.addData("Compensate Through Bore Direction", compensateThroughBoreMotorDirection);
+        tel.addData("Through Bore Reversed", throughBoreEncoderReversed);
         tel.addData("Analog Difference", getAxonTurretAngleDifference());
         tel.addData("Analog Difference High", Math.abs(getAxonTurretAngleDifference()) > analogDifferenceWarning);
         tel.addData("Analog1 Voltage", analog1.getVoltage());
