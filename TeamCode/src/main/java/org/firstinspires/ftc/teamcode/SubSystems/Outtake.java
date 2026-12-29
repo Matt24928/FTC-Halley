@@ -15,6 +15,7 @@ import com.qualcomm.robotcore.hardware.Servo;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 import org.firstinspires.ftc.robotcore.external.navigation.CurrentUnit;
+import org.firstinspires.ftc.teamcode.TeleOps.TeleOp_RED;
 
 @Configurable
 public class Outtake extends SubsystemBase {
@@ -24,8 +25,9 @@ public class Outtake extends SubsystemBase {
 
     public static DcMotorEx motorS, motorD;
     public Servo angler,clapita;
-    public static double OPEN = 0.5;
-    public static  double CLOSED = 1;
+    public static double OPEN = 0.1;
+    public static double anglerValue;
+    public static  double CLOSED = 0.6;
     public static double p = 210;
     public static double i = 0.0;
     public static double d = 0.0;
@@ -51,6 +53,7 @@ public class Outtake extends SubsystemBase {
     private double lastTurretTargetFieldDegrees = 0;
     private double lastTurretVelocityOffsetDegrees = 0;
     private double lastTurretEdgeAimCorrectionDegrees = 0;
+    public static double commonShotAngler = 0.8;
     public static Servo.Direction Directie = Servo.Direction.REVERSE;
 
     public Outtake(HardwareMap hw){
@@ -156,6 +159,26 @@ public class Outtake extends SubsystemBase {
         return new Vector(magnitude, theta);
     }
 
+    public Pose getRobotRelativeOffsetPose(
+            Pose robotPose,
+            double forwardOffsetInches,
+            double leftOffsetInches
+    ) {
+        double heading = robotPose.getHeading();
+        double offsetX =
+                forwardOffsetInches * Math.cos(heading)
+                        - leftOffsetInches * Math.sin(heading);
+        double offsetY =
+                forwardOffsetInches * Math.sin(heading)
+                        + leftOffsetInches * Math.cos(heading);
+
+        return new Pose(
+                robotPose.getX() + offsetX,
+                robotPose.getY() + offsetY,
+                heading
+        );
+    }
+
     public Vector calculateShotVector(Follower follower) {
         return calculateShotVectorAndUpdateTurret(follower, null);
     }
@@ -164,8 +187,71 @@ public class Outtake extends SubsystemBase {
         return calculateShotVectorAndUpdateTurret(follower, turret, OuttakeConstants.GOAL_POSE_BLUE);
     }
 
-    public Vector calculateShotVectorAndUpdateTurret(Follower follower, Turret turret, Pose goalPose) {
+    public void UpdateOuttake(Follower follower, Pose GoalPose,double gain){
         Pose robotPose = follower.getPose();
+        Vector vector = getGoalVector(robotPose, GoalPose);
+        double distance = vector.getMagnitude();
+        UpdateFlywheel(distance*gain);
+        UpdateAngler(distance);
+    }
+
+    public void UpdateFlywheel(double distance){
+        double a = 0.00174982, b = 0.327954,c=23.03876, d=225.01818, velocity;
+        velocity = MathFunctions.clamp(a*Math.pow(distance,3)-b*Math.pow(distance,2)+distance*c+d, 300, 2200);
+        SetVelocity(velocity);
+    }
+    public void UpdateAngler(double distance){
+        double a = 0.144084, b = 1.01512;
+        if(!TeleOp_RED.shoot_common_close) {
+            anglerValue = MathFunctions.clamp(a * Math.pow(b, distance), 0.32, 1);
+        }
+        else{
+            anglerValue = MathFunctions.clamp(commonShotAngler, 0.32, 1.0);
+        }
+        SetHoodAngleRadians(anglerValue);
+    }
+    public void AngleCompensation(double velocity){
+        double a = (2.15483*Math.pow(10,-8));
+        double b = 0.0000603264;
+        double c = 0.0546312;
+        double angleVal = -a*Math.pow(velocity,3)+b*Math.pow(velocity,2)-c*velocity;
+        SetHoodServoPosition(angleVal);
+    }
+
+    public Vector calculateShotVectorAndUpdateTurret(Follower follower, Turret turret, Pose goalPose) {
+        return calculateShotVectorAndUpdateTurret(
+                follower.getPose(),
+                follower.getVelocity(),
+                turret,
+                goalPose
+        );
+    }
+
+    public Vector calculateShotVectorAndUpdateTurret(
+            Follower follower,
+            Turret turret,
+            Pose goalPose,
+            double forwardOffsetInches,
+            double leftOffsetInches
+    ) {
+        return calculateShotVectorAndUpdateTurret(
+                getRobotRelativeOffsetPose(
+                        follower.getPose(),
+                        forwardOffsetInches,
+                        leftOffsetInches
+                ),
+                follower.getVelocity(),
+                turret,
+                goalPose
+        );
+    }
+
+    private Vector calculateShotVectorAndUpdateTurret(
+            Pose robotPose,
+            Vector robotVelocity,
+            Turret turret,
+            Pose goalPose
+    ) {
         double robotHeadingRadians = robotPose.getHeading();
         Vector goalVector = getGoalVector(robotPose, goalPose);
 
@@ -262,7 +348,6 @@ public class Outtake extends SubsystemBase {
         double tangentUnitX = -Math.sin(goalTheta);
         double tangentUnitY = Math.cos(goalTheta);
 
-        Vector robotVelocity = follower.getVelocity();
         double velocityCompensationGain = OuttakeConstants.USE_VELOCITY_COMPENSATION
                 ? OuttakeConstants.VELOCITY_COMPENSATION_GAIN
                 : 0.0;
@@ -337,7 +422,7 @@ public class Outtake extends SubsystemBase {
 
         if (turret != null) {
             turret.setFieldTarget(turretTargetFieldDegrees);
-            turret.update(Math.toDegrees(robotHeadingRadians));
+            turret.update(Math.toDegrees(robotHeadingRadians)); //Maybe problem here
         }
 
         return new Vector(launchSpeed, hoodAngle);

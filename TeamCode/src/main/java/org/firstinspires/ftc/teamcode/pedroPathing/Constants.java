@@ -17,18 +17,23 @@ import org.firstinspires.ftc.robotcore.external.navigation.DistanceUnit;
 
 
 @Configurable
-public class Constants {
+public class  Constants {
 
     public static FollowerConstants followerConstants = new FollowerConstants()
-            .mass(13)
+            .mass(12.7)
             .forwardZeroPowerAcceleration(-23.371029500236332) //-24.796443937333315
             .lateralZeroPowerAcceleration(-62.896633544216535)
-            .useSecondaryTranslationalPIDF(false)
+            .useSecondaryTranslationalPIDF(true)
             .useSecondaryHeadingPIDF(false)
-            .useSecondaryDrivePIDF(false)
-            .translationalPIDFCoefficients(new PIDFCoefficients(0.05, 0, 0.005, 0.02))
+            .useSecondaryDrivePIDF(true)
+            .translationalPIDFCoefficients(new PIDFCoefficients(0.05, 0, 0.003, 0.02))
+            .secondaryTranslationalPIDFCoefficients(new PIDFCoefficients(0.02, 0, 0.0325, 0.01)
+            )
+            .translationalPIDFSwitch(3)
             .headingPIDFCoefficients(new PIDFCoefficients(1.0, 0, 0.15, 0.02))
-            .drivePIDFCoefficients(new FilteredPIDFCoefficients(0.005, 0, 0.002, 0.6, 0.02))
+            .drivePIDFCoefficients(new FilteredPIDFCoefficients(0.011, 0, 0.002, 0.6, 0.01))
+            .secondaryDrivePIDFCoefficients(new FilteredPIDFCoefficients(0.004, 0, 0.002, 0.6, 0.008))
+            .useSecondaryDrivePIDF(true)
             .centripetalScaling(0.0001);
 
     public static MecanumConstants driveConstants = new MecanumConstants()
@@ -44,8 +49,8 @@ public class Constants {
             .yVelocity(66.74236435777559);
 
     public static PinpointConstants localizerConstants = new PinpointConstants()
-            .forwardPodY(4.0787402)
-            .strafePodX(0)
+            .forwardPodY(4.1062425027682075)//4.0787402
+            .strafePodX(0.17879456046998143)
             .distanceUnit(DistanceUnit.INCH)
             .hardwareMapName("pinpoint")
             .yawScalar(1.0)
@@ -58,13 +63,13 @@ public class Constants {
 
     public static PathConstraints pathConstraints = new PathConstraints(
             0.995,
-            0.1,
+            0.6, //0.3
             0.2,
-            0.02,
-            100,
-            1.5,
+            0.02,  //0.03
+            60,         //100
+            2,   //1.9
             10,
-            0.8
+            0.75 //  0.8
     );
 
     //Add custom localizers or drivetrains here

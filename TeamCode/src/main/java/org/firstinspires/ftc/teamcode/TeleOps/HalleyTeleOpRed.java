@@ -17,6 +17,10 @@ public class HalleyTeleOpRed extends HalleyTeleOp {
 
     @Override
     protected Pose getTargetGoalPose(Pose robotPose) {
+        if (robotPose.getY() < OuttakeConstants.FAR_BLUE_GOAL_Y_THRESHOLD) {
+            return OuttakeConstants.FAR_GOAL_POSE_RED;
+        }
+
         return OuttakeConstants.GOAL_POS_RED;
     }
 

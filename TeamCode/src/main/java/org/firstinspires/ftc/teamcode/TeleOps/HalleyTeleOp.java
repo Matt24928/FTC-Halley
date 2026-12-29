@@ -10,8 +10,8 @@ import com.pedropathing.geometry.Pose;
 import com.pedropathing.math.Vector;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 
-import org.firstinspires.ftc.teamcode.Autos.CycleGateBlue3;
 import org.firstinspires.ftc.teamcode.SubSystems.Intake;
+import org.firstinspires.ftc.teamcode.SubSystems.Laimlaigt;
 import org.firstinspires.ftc.teamcode.SubSystems.Outtake;
 import org.firstinspires.ftc.teamcode.SubSystems.OuttakeConstants;
 import org.firstinspires.ftc.teamcode.SubSystems.Turret;
@@ -36,7 +36,7 @@ public class HalleyTeleOp extends CommandOpMode {
     public static double launchSpeedGainStep = 0.01;
     public static double velocityCompensationGainStep = 0.05;
     public static double launchSpeedGainMin = 0.70;
-    public static double launchSpeedGainMax = 1.30;
+    public static double launchSpeedGainMax = 1.5;
     public static double velocityCompensationGainMin = 0.0;
     public static double velocityCompensationGainMax = 2.0;
     public static double resetLaunchSpeedGain = 1.0;
@@ -56,12 +56,13 @@ public class HalleyTeleOp extends CommandOpMode {
     private boolean lastTurretOutOfRange = false;
     private long lastTurretOutOfRangeRumbleMillis = 0;
     private GamepadEx driver;
+    public Laimlaigt limelight;
 
     @Override
     public void initialize() {
         reset();
         enable();
-        startingPose = CycleGateBlue3.lastpose;
+        //startingPose = CycleGateBlue3.lastpose;
         outtake = new Outtake(hardwareMap);
         intake = new Intake(hardwareMap);
         Turret.useThroughBoreEncoder = useThroughBoreEncoderInTeleOp;
@@ -95,13 +96,13 @@ public class HalleyTeleOp extends CommandOpMode {
         runTurretLimitRumble();
         runIntakeAndOuttake();
 
-//        if(gamepad1.aWasPressed()){
-//            outtake.MoveAlittleA1();
-//        }
-//
-//        if(gamepad1.bWasPressed()){
-//            outtake.MoveAlittleA2();
-//        }
+        if(gamepad1.aWasPressed()){
+            outtake.MoveAlittleA1();
+        }
+
+        if(gamepad1.bWasPressed()){
+            outtake.MoveAlittleA2();
+        }
 
         Pose robotPose = follower.getPose();
         double robotHeadingDegrees = Math.toDegrees(robotPose.getHeading());

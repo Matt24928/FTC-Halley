@@ -12,7 +12,7 @@ import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.robotcore.external.Telemetry;
 
-@Configurable
+
 public class Turret extends SubsystemBase {
 
     private final CRServo servo1;
@@ -24,7 +24,7 @@ public class Turret extends SubsystemBase {
     private final ElapsedTime timer = new ElapsedTime();
 
     public static int primaryAnalog = 2;
-    public static boolean useThroughBoreEncoder = true;
+    public static boolean useThroughBoreEncoder = false;
     public static String throughBoreEncoderName = "intakeF";
     public static boolean resetThroughBoreEncoderOnInit = false;
     public static double throughBoreTicksPerRevolution = 8192.0;
@@ -44,16 +44,16 @@ public class Turret extends SubsystemBase {
     public static double handoffMaxAnalogDisagreementDegrees = 25.0;
 
     public static double gearRatio = 2.6666;
-    public static double minRelativeAngle = -145;
-    public static double maxRelativeAngle = 145;
+    public static double minRelativeAngle = -160;
+    public static double maxRelativeAngle = 160;
 
     public static double analog1MinVoltage = 0.0030;
     public static double analog1MaxVoltage = 3.2780;
     public static double analog2MinVoltage = 0.0030;
     public static double analog2MaxVoltage = 3.2630;
 
-    public static double encoderOffset1 = 62.1;
-    public static double encoderOffset2 = 314.94;
+    public static double encoderOffset1 = 11.6519;//43.2;//96.9527
+    public static double encoderOffset2 = 41.1902;//40.0859;//73.1043
     public static double encoderScale1 = 1.03;
     public static double encoderScale2 = 1.03;
 
@@ -63,7 +63,7 @@ public class Turret extends SubsystemBase {
     public static boolean servo2Reversed = true;
     public static boolean pidOutputReversed = true;
 
-    public static double tolerance = 1.5;
+    public static double tolerance = 0.7;
     public static double integralLimit = 100.0;
     public static double analogDifferenceWarning = 20.0;
     public static boolean stopOnAnalogDifference = false;
@@ -72,10 +72,19 @@ public class Turret extends SubsystemBase {
     public static double outOfRangeHoldTolerance = 4.0;
     public static double outOfRangeMaxPower = 0.25;
 
-    public double p = 0.0043;
-    public double i = 0.0;
-    public double d = 0.000095;
-    public double maxPower = 0.9;
+    public double p = 0.004;//0.006
+    public double i = 0.00001;
+    public double d = 0.0001;// 0.0002
+
+    public double kS = 0.03;
+    public double smallKS = 0.015;
+
+    public static boolean useSmallErrorPID = true;
+    public static double smallErrorThresholdDegrees = 2.5;
+    public double smallP = 0.0003;
+    public double smallI = 0.0;
+    public double smallD = 0.00003;
+    public double maxPower = 1;
 
     private double fieldTarget = 0;
     private boolean useFixedRelativeTarget = false;
@@ -116,6 +125,11 @@ public class Turret extends SubsystemBase {
     private double power = 0;
     private double integralSum = 0;
     private double lastError = 0;
+    private boolean usingSmallErrorPID = false;
+    private double lastAllowedServoError = 0;
+    private double lastServoError = 0;
+    private double lastDerivative = 0;
+    private double lastPidOutput = 0;
 
     public Turret(HardwareMap hw) {
         hardwareMap = hw;
@@ -144,7 +158,7 @@ public class Turret extends SubsystemBase {
         return getTrackedTurretAngle();
     }
     public double getFieldAngle(double robotHeading) {
-        return normalize(robotHeading + getRelativeAngle());
+        return normalize(robotHeading + getRelativeAngle()); //Maybe a math problem due to CCW or a sign error
     }
 
     public static void clearHandoff() {
@@ -164,6 +178,23 @@ public class Turret extends SubsystemBase {
     public void resyncThroughBoreFromAnalog() {
         throughBoreEncoder = getOptionalThroughBoreEncoder(hardwareMap);
         initializeThroughBoreTracking(false, true);
+        resetPID();
+    }
+
+    public void resetAnalogZeroHere() {
+        currentAngle1 = readAnalog1Angle();
+        previousAngle1 = currentAngle1;
+        totalRotation1 = 0;
+
+        currentAngle2 = readAnalog2Angle();
+        previousAngle2 = currentAngle2;
+        totalRotation2 = 0;
+
+        if (useThroughBoreEncoder) {
+            initializeThroughBoreTracking(false, true);
+        }
+
+        targetServoRotation = getPrimaryServoRotation();
         resetPID();
     }
 
@@ -272,6 +303,7 @@ public class Turret extends SubsystemBase {
                     getRelativeAngle()
             );
         }
+
         relativeTargetOutOfRange =
                 requestedRelativeTarget < minRelativeAngle - relativeTargetOutOfRangeTolerance
                         || requestedRelativeTarget > maxRelativeAngle + relativeTargetOutOfRangeTolerance;
@@ -296,12 +328,20 @@ public class Turret extends SubsystemBase {
         if (relativeTargetOutOfRange) {
             allowedError = Math.max(allowedError, outOfRangeHoldTolerance * gearRatio);
         }
+        lastAllowedServoError = allowedError;
 
         double error = targetServoRotation - getPrimaryServoRotation();
+        lastServoError = error;
+
+        usingSmallErrorPID = useSmallErrorPID
+                && Math.abs(error / gearRatio) <= smallErrorThresholdDegrees;
+
         if (Math.abs(error) < allowedError) {
             setDrivePower(0);
             integralSum *= 0.9;
             lastError = error;
+            lastDerivative = 0;
+            lastPidOutput = 0;
             return;
         }
 
@@ -310,8 +350,20 @@ public class Turret extends SubsystemBase {
 
         double derivative = (error - lastError) / dt;
         lastError = error;
+        lastDerivative = derivative;
 
-        double output = p * error + i * integralSum + d * derivative;
+        double activeP = usingSmallErrorPID ? smallP : p;
+        double activeI = usingSmallErrorPID ? smallI : i;
+        double activeD = usingSmallErrorPID ? smallD : d;
+        double activeKS = usingSmallErrorPID ? smallKS : kS;
+
+        double output =
+                activeP * error
+                        + activeI * integralSum
+                        + activeD * derivative;
+
+        output += Math.signum(error) * activeKS;
+
         if (pidOutputReversed) {
             output = -output;
         }
@@ -320,6 +372,7 @@ public class Turret extends SubsystemBase {
             output = clip(output, -outOfRangeMaxPower, outOfRangeMaxPower);
         }
 
+        lastPidOutput = output;
         setDrivePower(output);
     }
 
@@ -344,6 +397,38 @@ public class Turret extends SubsystemBase {
 
     public double getPower() {
         return power;
+    }
+
+    public double getServoError() {
+        return targetServoRotation - getPrimaryServoRotation();
+    }
+
+    public double getTurretAngleError() {
+        return getServoError() / gearRatio;
+    }
+
+    public double getFieldError(double robotHeading) {
+        return wrap(fieldTarget - getFieldAngle(robotHeading));
+    }
+
+    public double getTargetServoRotation() {
+        return targetServoRotation;
+    }
+
+    public double getAllowedTurretError() {
+        return lastAllowedServoError / gearRatio;
+    }
+
+    public boolean isUsingSmallErrorPID() {
+        return usingSmallErrorPID;
+    }
+
+    public double getLastDerivative() {
+        return lastDerivative;
+    }
+
+    public double getLastPidOutput() {
+        return lastPidOutput;
     }
 
     public double getAxonTurretAngleDifference() {
@@ -661,6 +746,16 @@ public class Turret extends SubsystemBase {
         tel.addData("Relative Limits", "%.1f to %.1f deg", minRelativeAngle, maxRelativeAngle);
         tel.addData("Field Error", wrap(fieldTarget - getFieldAngle(robotHeading)));
         tel.addData("Servo Error", targetServoRotation - getPrimaryServoRotation());
+        tel.addData("Turret Error", "%.2f deg", getTurretAngleError());
+        tel.addData("Allowed Error", "%.2f deg", getAllowedTurretError());
+        tel.addData("Active PID", usingSmallErrorPID ? "SMALL" : "MAIN");
+        tel.addData("Use Small PID", useSmallErrorPID);
+        tel.addData("Small PID Threshold", "%.2f deg", smallErrorThresholdDegrees);
+        tel.addData("kS", "%.4f", kS);
+        tel.addData("Small PID", "%.5f, %.6f, %.6f", smallP, smallI, smallD);
+        tel.addData("Small kS", "%.4f", smallKS);
+        tel.addData("Last PID Output", "%.3f", lastPidOutput);
+        tel.addData("Last Derivative", "%.2f", lastDerivative);
         tel.addData("Tracking Source", useThroughBoreEncoder && throughBoreAvailable ? "REV Through Bore" : "Analog");
         tel.addData("Use Through Bore Enabled", useThroughBoreEncoder);
         tel.addData("Through Bore Name", throughBoreEncoderName);

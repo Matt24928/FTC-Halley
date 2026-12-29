@@ -1,11 +1,5 @@
 package org.firstinspires.ftc.teamcode.Autos;
 
-import static org.firstinspires.ftc.onbotjava.OnBotJavaManager.initialize;
-import static org.firstinspires.ftc.robotcore.external.BlocksOpModeCompanion.telemetry;
-import static org.firstinspires.ftc.teamcode.pedroPathing.Tuning.follower;
-
-import androidx.core.location.GnssStatusCompat;
-
 import com.arcrobotics.ftclib.command.CommandOpMode;
 import com.arcrobotics.ftclib.command.InstantCommand;
 import com.arcrobotics.ftclib.command.SequentialCommandGroup;
@@ -14,16 +8,16 @@ import com.pedropathing.follower.Follower;
 import com.pedropathing.geometry.BezierCurve;
 import com.pedropathing.geometry.BezierLine;
 import com.pedropathing.geometry.Pose;
-import com.pedropathing.paths.Path;
 import com.pedropathing.paths.PathChain;
 import com.qualcomm.hardware.lynx.LynxModule;
 import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.SubSystems.DriveSubsystem;
 import org.firstinspires.ftc.teamcode.SubSystems.Intake;
+import org.firstinspires.ftc.teamcode.SubSystems.Laimlaigt;
 import org.firstinspires.ftc.teamcode.SubSystems.Outtake;
 import org.firstinspires.ftc.teamcode.SubSystems.PedroFollowPath;
-import org.firstinspires.ftc.teamcode.SubSystems.PushIntoGateCommand;
 import org.firstinspires.ftc.teamcode.SubSystems.TimerCommand;
 import org.firstinspires.ftc.teamcode.SubSystems.Turret;
 import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
@@ -38,32 +32,56 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
     public static boolean resyncTurretThroughBoreOnInit = true;
     public static boolean resyncTurretThroughBoreAtStart = true;
     public static boolean runShooterManualInAuto = true;
-    public static double autoTurretRelativeAngleDegrees = -51.2;//48.5
+    public static double autoTurretRelativeAngleDegrees = -69;//48.5
     public static  double autoTurretRelativeAngleDegrees2 = -48.8;//51.2
-    public static double autoShooterVelocityTicksPerSecond = 915;
+    public static double autoShooterVelocityTicksPerSecond = 1055;
     public static boolean setHoodServoPositionInAuto = true;
     public static double autoHoodServoPosition = 0.6;
     public static double scorePreloadMaxPower = 0.8;
+    public static double finishAuto = 0;
 
     private Follower follower;
     private Outtake outtake;
     private Intake intake;
     private Turret turret;
+    private Laimlaigt vision;
     private DriveSubsystem drive;
+    private ElapsedTime blocked;
 
-    private Pose startingPose = new Pose(64.3, 8.6, Math.toRadians(180));
-    private Pose Shoot = new Pose(51, 92);
-    private Pose Spike = new Pose(22, 36.4);
-    private  Pose SpikeControl = new Pose(53.7, 36.9);
+    private Pose startingPose = new Pose(53.2, 0, Math.toRadians(180));
+    private Pose Shoot = new Pose(64, 21.8);
+    private Pose Spike = new Pose(20, 36);
+    private  Pose SpikeControl = new Pose(59.31, 37.3);
 
-    private Pose  Corner = new Pose(9.3,8);
+    private Pose  Corner = new Pose(10.3,3);
 
     private Pose Stalk = new Pose(56.3, 9.5);
+    private Pose ArtefactPose;
+    private Pose Leave = new Pose(35.2, 9.9);
+
+    private boolean I_got_out, reset = true, iesit = true;
 
     private SequentialCommandGroup Cycle;
 
-    private PathChain scorePreload, GetSpike, Get_Corner, Go_Stalk;
+    private PathChain scorePreload, GetSpike, Get_Corner, Go_Stalk, GoGetArtefact, GoShoot, GoStalk, GoStalk1, PLeaca;
     private List<LynxModule> allHubs;
+
+    private ElapsedTime Countdown, AutoTimer;
+    public enum AutoState {
+        IDLE,
+        WAITING,
+        STALKING,
+        GETTING_ARTEFACT,
+        GOT_ARTEFACT,
+        GOING_TO_SHOOT,
+        STILL_SHOOTING,
+        SHOOTING,
+        SHOT,
+        GOING_TO_STALK;
+
+    }
+    AutoState autoState = AutoState.IDLE;
+    public static Pose lastpose;
 
     @Override
     public void initialize(){
@@ -73,6 +91,11 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
         outtake = new Outtake(hardwareMap);
         intake = new Intake(hardwareMap);
         allHubs = hardwareMap.getAll(LynxModule.class);
+        Countdown = new ElapsedTime();
+        AutoTimer = new ElapsedTime();
+        blocked = new ElapsedTime();
+        vision = new Laimlaigt(hardwareMap);
+
         for (LynxModule module : allHubs) {
             module.setBulkCachingMode(LynxModule.BulkCachingMode.AUTO);
         }
@@ -95,7 +118,6 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
                 .setConstantHeadingInterpolation(Math.toRadians(180))
                 .addParametricCallback(0.02, this::applyManualOuttakeSettings)
                 .addParametricCallback(0.1, ()-> outtake.Clapita_Sus())
-                .addParametricCallback(0.85, ()-> intake.Eat())
                 .setBrakingStrength(5)
                 .setBrakingStart(0.6)
                 .setHeadingConstraint(0.069)
@@ -109,8 +131,6 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
                 .setConstantHeadingInterpolation(Math.toRadians(180))
                 .addParametricCallback(0.8, ()-> intake.Stop())
                 .addParametricCallback(0.9, ()-> outtake.Clapita_Sus())
-                .setBrakingStrength(5)
-                .setBrakingStart(0.6)
                 .setHeadingConstraint(0.069)
                 .build();
 
@@ -121,9 +141,9 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
                 .addParametricCallback(0.05, ()-> outtake.Clapita_Jos())
                 .addPath(new BezierLine(Corner, Shoot))
                 .setConstantHeadingInterpolation(Math.toRadians(180))
-                .addParametricCallback(0.7, ()-> intake.Stop())
-                .addParametricCallback(0.8, ()-> outtake.Clapita_Sus())
-                .setBrakingStrength(5)
+                .addParametricCallback(0.8, ()-> intake.Stop())
+                .addParametricCallback(0.9, ()-> outtake.Clapita_Sus())
+                .setBrakingStrength(2)
                 .setBrakingStart(0.6)
                 .setHeadingConstraint(0.069)
                 .build();
@@ -131,9 +151,13 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
 
         Go_Stalk = follower.pathBuilder()
                 .addPath(new BezierLine(Shoot, Stalk))
+                .addParametricCallback(0.8,()->{AutoTimer.reset();})
+                .addParametricCallback(0.5,()->{intake.Stop();})
+                .addParametricCallback(0.4, () -> outtake.Clapita_Jos())
+                .addParametricCallback(0.95, ()->{vision.limelight.start();})
                 .setConstantHeadingInterpolation(Math.toRadians(180))
                 .setBrakingStart(1)
-                .setBrakingStrength(3)
+                .setBrakingStrength(1.5)
                 .build();
 
 
@@ -143,11 +167,22 @@ public class AUTO_HALLEY_BLUE_FAR extends CommandOpMode {
                         turret.resyncThroughBoreFromAnalog();
                     }
                     setInitialTurretRelativeTarget();
-                })
+                }),
                 new PedroFollowPath(follower, scorePreload),
-
-                new InstantCommand()
-
+                new TimerCommand(1000),
+                new InstantCommand(intake::Eat),
+                new TimerCommand(700),
+                new PedroFollowPath(follower,GetSpike,0.8),
+                new TimerCommand(400),
+                new InstantCommand(intake::Eat),
+                new TimerCommand(700),
+                new PedroFollowPath(follower, Get_Corner),
+                new TimerCommand(400),
+                new InstantCommand(intake::Eat),
+                new TimerCommand(700),
+                new PedroFollowPath(follower, Go_Stalk),
+                new InstantCommand(()->{autoState = AutoState.WAITING;}),
+                new InstantCommand(()->{AutoTimer.reset();})
         ));
     }
 
@@ -170,6 +205,52 @@ public void runOpMode() throws InterruptedException {
     reset();
 }
 
+    public void UpdateArtefactPose(){
+        Pose detectedArtefactPose = vision.computeArtefactPose_BLUE(follower.getPose());
+        if (detectedArtefactPose == null) {
+            return;
+        }
+
+        ArtefactPose = detectedArtefactPose;
+        GoGetArtefact = follower.pathBuilder()
+                .addPath(new BezierLine(follower.getPose(),ArtefactPose))
+                .setConstantHeadingInterpolation(Math.toRadians(180))
+                .addParametricCallback(0.01,()-> {intake.Eat();})
+
+//                .addPath(new BezierLine(ArtefactPose,Go_To_HalfTunnel))
+//                .setConstantHeadingInterpolation(Math.toRadians(-90))
+                .addParametricCallback(0.9,()->{autoState = AutoState.GOT_ARTEFACT;})
+                .setBrakingStrength(2.5)
+                .build();
+    }
+
+    public void BuildPaths(){
+        GoShoot = follower.pathBuilder()
+                .addPath(new BezierLine(ArtefactPose,Shoot))
+                .setConstantHeadingInterpolation(Math.toRadians(180))
+                .addParametricCallback(0.4,()->{intake.Stop();})
+                .addParametricCallback(0.8,()->{outtake.Clapita_Sus();})
+                .addParametricCallback(0.9, ()->{autoState = AutoState.SHOOTING;})
+                .build();
+
+        PLeaca = follower.pathBuilder()
+                .addPath(new BezierLine(follower.getPose(), Leave))
+                .setConstantHeadingInterpolation(Math.toRadians(180))
+                .addParametricCallback(0.01, ()-> outtake.Clapita_Jos())
+                .build();
+
+        GoStalk1 = follower.pathBuilder()
+                .addPath(new BezierLine(Shoot, Stalk))
+                .setConstantHeadingInterpolation(Math.toRadians(180))
+                .addParametricCallback(0.8,()->{AutoTimer.reset();})
+                .addParametricCallback(0.5,()->{intake.Stop();})
+                .addParametricCallback(0.4, () -> outtake.Clapita_Jos())
+                .addParametricCallback(0.95, ()->{vision.limelight.start();})
+                .setBrakingStart(1)
+                .setBrakingStrength(3)
+                .build();
+    }
+
 private void updateTurretBeforeStart() {
     double robotHeading = Math.toDegrees(follower.getPose().getHeading());
 
@@ -185,13 +266,106 @@ private void updateTurretBeforeStart() {
     public void run(){
         super.run();
         follower.update();
+        vision.periodic();
+        vision.GetResults();
 
         double robotX = follower.getPose().getX();
         double robotY = follower.getPose().getY();
         double robotHeading = Math.toDegrees(follower.getPose().getHeading());
 
+        lastpose = follower.getPose();
+
         turret.update(robotHeading);
         applyManualOuttakeSettings();
+
+        if(reset)  {
+            Countdown.reset();
+            reset = false;
+        }
+
+        if(blocked.seconds() > 1.5 && autoState == AutoState.GETTING_ARTEFACT && I_got_out) {
+            I_got_out = false;
+            autoState = AutoState.GOING_TO_SHOOT;
+        }
+
+        if(Countdown.seconds()<28) {
+            switch (autoState) {
+                case IDLE:
+                    break;
+                case WAITING: {
+                    if (vision.hasTarget() && AutoTimer.seconds() > 0.3) {
+                        UpdateArtefactPose();
+                        vision.limelight.stop();
+                        autoState = AutoState.STALKING;
+                    }
+//                if(AutoTimer.seconds()>5){
+//
+//                }
+                    break;
+                }
+                case STALKING: {
+                    if (ArtefactPose != null) {
+                        blocked.reset();
+                        I_got_out = true;
+                        follower.followPath(GoGetArtefact);
+                    }
+                    autoState = AutoState.GETTING_ARTEFACT;
+                    break;
+                }
+                case GETTING_ARTEFACT:
+                    AutoTimer.reset(); // ia stai ca am gasit ceva si pt case ul asta :)))
+                    //in teorie nu ar trebui sa existe case-ul asta dar daca e deja facut :))
+                    break;
+                case GOT_ARTEFACT: {
+                    if (AutoTimer.seconds() > 0.2) {
+                        autoState = AutoState.GOING_TO_SHOOT;
+                    }
+                    break;
+                }
+                case GOING_TO_SHOOT: {
+                    AutoTimer.reset();
+                    BuildPaths();
+                    follower.followPath(GoShoot);
+                    autoState = AutoState.STILL_SHOOTING;
+                    break;
+                }
+                case STILL_SHOOTING: {
+                    AutoTimer.reset();
+                    break;
+                }
+                case SHOOTING: {
+                    if (AutoTimer.seconds() > 0.5) {
+                        intake.Eat();
+                    }
+                    if (AutoTimer.seconds() > 0.8) {
+                        autoState = AutoState.SHOT;
+                    }
+                    break;
+                }
+                case SHOT: {
+                    follower.followPath(GoStalk1);
+                    autoState = AutoState.GOING_TO_STALK;
+                    break;
+                }
+                case GOING_TO_STALK: {
+                    if (!follower.isBusy()) {
+                        autoState = AutoState.WAITING;
+                        AutoTimer.reset();
+                    }
+                }
+            }
+
+        }
+
+        if(Countdown.seconds() > 28 && iesit) {
+            BuildPaths();
+            follower.followPath(PLeaca);
+            setInitialTurretRelativeTarget3();
+            iesit = false;
+            vision.limelight.stop();
+        }
+
+
 
 
         telemetry.addData("Robot X", robotX);
@@ -228,6 +402,9 @@ private void updateTurretBeforeStart() {
 
     private double getSelectedTurretRelativeAngle2() {
         return autoTurretRelativeAngleDegrees2;
+    }
+    private void setInitialTurretRelativeTarget3() {
+        turret.setRelativeTarget(finishAuto);
     }
 
     private void applyManualOuttakeSettings() {

@@ -6,9 +6,12 @@ import com.pedropathing.math.MathFunctions;
 
 @Configurable
 public class OuttakeConstants {
-    public static Pose GOAL_POS_RED = new Pose(140, 134);
-    public static Pose GOAL_POSE_BLUE = new Pose(15,132);
-    public static Pose FAR_GOAL_POSE_BLUE = new Pose(12,144);
+    public static Pose GOAL_POSE_COMMON_RED = new Pose(60,-130);//-127.76 //50.1
+    public static Pose GOAL_POSE_COMMON_BLUE = new Pose(80,-130);
+    public static Pose GOAL_POS_RED = new Pose(140, 135);
+    public static Pose GOAL_POSE_BLUE = new Pose(11,137);
+    public static Pose FAR_GOAL_POSE_BLUE = new Pose(20,144); //x:12
+    public static Pose FAR_GOAL_POSE_RED = new Pose(137,135);
     public static double FAR_BLUE_GOAL_Y_THRESHOLD = 40;
     public static double aa = 3.45;
     public static double bb = 105;

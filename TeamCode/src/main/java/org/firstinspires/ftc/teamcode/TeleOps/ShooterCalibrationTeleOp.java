@@ -1,6 +1,8 @@
 package org.firstinspires.ftc.teamcode.TeleOps;
 
 import com.bylazar.configurables.annotations.Configurable;
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.Pose;
 import com.qualcomm.robotcore.eventloop.opmode.OpMode;
 import com.qualcomm.robotcore.eventloop.opmode.TeleOp;
 import com.qualcomm.robotcore.hardware.DcMotor;
@@ -11,7 +13,9 @@ import com.qualcomm.robotcore.hardware.Servo;
 import com.qualcomm.robotcore.util.ElapsedTime;
 
 import org.firstinspires.ftc.teamcode.SubSystems.Intake;
+import org.firstinspires.ftc.teamcode.SubSystems.Outtake;
 import org.firstinspires.ftc.teamcode.SubSystems.OuttakeConstants;
+import org.firstinspires.ftc.teamcode.pedroPathing.Constants;
 
 @Configurable
 @TeleOp(name = "Shooter Calibration TeleOp", group = "Calibration")
@@ -72,6 +76,8 @@ public class ShooterCalibrationTeleOp extends OpMode {
     private boolean lastY;
     private boolean lastStart;
     private boolean lastBack;
+    Follower follower;
+    private Pose startingPose = new Pose(19.2, 114.7, Math.toRadians(180));
 
     @Override
     public void init() {
@@ -82,6 +88,11 @@ public class ShooterCalibrationTeleOp extends OpMode {
         feederServo.setDirection(Servo.Direction.REVERSE);
         intake = new Intake(hardwareMap);
         feederServoFound = feederServo != null;
+
+        follower = Constants.createFollower(hardwareMap);
+        follower.setStartingPose(startingPose == null ? new Pose() : startingPose);
+        follower.update();
+        follower.startTeleopDrive(true);
 
         shooterLeft.setDirection(DcMotorSimple.Direction.REVERSE);
         shooterRight.setDirection(DcMotorSimple.Direction.FORWARD);
@@ -95,14 +106,17 @@ public class ShooterCalibrationTeleOp extends OpMode {
             feederServo.setPosition(feederRestPosition);
         }
     }
+    public double distance;
 
     @Override
     public void loop() {
+        follower.update();
         updateControls();
         updateIntakeAndClapitaControls();
         updateShooterAndServos();
         sendTelemetry();
         saveButtonStates();
+        distance = GetDistance(follower);
     }
 
     private Servo tryGetServo(HardwareMap hardwareMap, String name) {
@@ -329,7 +343,7 @@ public class ShooterCalibrationTeleOp extends OpMode {
         double calculatedBallSpeed = getCalculatedBallSpeed();
         double rpmError = targetRPM - actualRPM;
         boolean validMeasurement = !Double.isNaN(calculatedBallSpeed);
-
+        telemetry.addData("distanta",distance);
         telemetry.addLine("==== SHOOTER CALIBRATION ====");
         telemetry.addData("Shooter Enabled", shooterEnabled);
         telemetry.addData("Ready", isShooterReady() ? "READY" : "NOT READY");
@@ -418,5 +432,12 @@ public class ShooterCalibrationTeleOp extends OpMode {
         lastY = gamepad1.y;
         lastStart = gamepad1.start;
         lastBack = gamepad1.back;
+    }
+    public double GetDistance(Follower follower){
+        Pose robotPose = follower.getPose();
+        double x = robotPose.getX();
+        double y = robotPose.getY();
+        double distance = Math.sqrt((x*x)+(144-y)*(144-y));
+        return distance;
     }
 }
